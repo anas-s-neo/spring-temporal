@@ -1,6 +1,6 @@
 package com.mydemo.spring_temporal.controller;
 
-import com.mydemo.spring_temporal.dto.TravelRequest;
+import com.mydemo.spring_temporal.dto.TravelCommand;
 import com.mydemo.spring_temporal.starter.TravelBookingWorkflowStarter;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -15,17 +15,9 @@ public class TravelWorkflowController {
         this.starter = starter;
     }
 
-    @PostMapping("/book")
-    public ResponseEntity<String> bookTravel(@RequestBody TravelRequest travelRequest) {
-        starter.startWorkFlow(travelRequest);
-        return ResponseEntity.ok("Travel booking workflow started for user: " + travelRequest.getUserId());
+    @PostMapping("/execute")
+    public ResponseEntity<String> execute(@RequestBody TravelCommand command) {
+        starter.handleCommand(command);
+        return ResponseEntity.ok("Action " + command.getType() + " processed for: " + command.getUserId());
     }
-
-    @PostMapping("/confirm/{userId}")
-    public ResponseEntity<String> confirmBooking(@RequestParam String userId) {
-        starter.sendConfirmationSignal(userId);
-        return ResponseEntity.ok("Booking confirmed by user!");
-    }
-
-
 }

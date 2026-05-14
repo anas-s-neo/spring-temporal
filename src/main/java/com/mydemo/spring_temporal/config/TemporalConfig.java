@@ -7,7 +7,6 @@ import io.temporal.client.WorkflowClient;
 import io.temporal.serviceclient.WorkflowServiceStubs;
 import io.temporal.worker.Worker;
 import io.temporal.worker.WorkerFactory;
-import jakarta.annotation.PostConstruct;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -15,10 +14,18 @@ import org.springframework.context.annotation.Configuration;
 public class TemporalConfig {
 
     @Bean
-    public WorkerFactory workerFactory(WorkflowServiceStubs serviceStubs) {
-        WorkflowClient client = WorkflowClient.newInstance(serviceStubs);
-        WorkerFactory factory = WorkerFactory.newInstance(client);
+    public WorkflowServiceStubs serviceStubs() {
+        return WorkflowServiceStubs.newInstance();
+    }
 
+    @Bean
+    public WorkflowClient workflowClient(WorkflowServiceStubs serviceStubs) {
+        return WorkflowClient.newInstance(serviceStubs);
+    }
+
+    @Bean
+    public WorkerFactory workerFactory(WorkflowClient client) {
+        WorkerFactory factory = WorkerFactory.newInstance(client);
         Worker worker = factory.newWorker("TRAVEL_TASK_QUEUE");
         worker.registerWorkflowImplementationTypes(TravelWorkflowImpl.class);
         worker.registerActivitiesImplementations(new TravelActivitiesImpl());
@@ -26,13 +33,8 @@ public class TemporalConfig {
         return factory;
     }
 
-    @Bean
-    public WorkflowServiceStubs serviceStubs() {
-        return WorkflowServiceStubs.newInstance();
-    }
-
-    @PostConstruct
-    public void startWorker() {
-        workerFactory(serviceStubs()).start();
+    @Bean(initMethod = "start", destroyMethod = "shutdown")
+    public WorkerFactory startedWorkerFactory(WorkerFactory factory) {
+        return factory;
     }
 }
