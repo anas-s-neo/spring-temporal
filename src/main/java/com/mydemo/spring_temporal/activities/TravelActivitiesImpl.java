@@ -1,12 +1,17 @@
 package com.mydemo.spring_temporal.activities;
 
 import com.mydemo.spring_temporal.dto.TravelRequest;
+import com.mydemo.spring_temporal.repository.BookingProgressRepository;
+import com.mydemo.spring_temporal.repository.UserRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 @Service
 @Slf4j
 public class TravelActivitiesImpl implements TravelActivities {
+
+    public TravelActivitiesImpl(UserRepository userRepository, BookingProgressRepository progressRepository) {
+    }
 
     @Override
     public void bookFlight(TravelRequest travelRequest) {

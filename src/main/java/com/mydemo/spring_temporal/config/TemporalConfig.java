@@ -1,8 +1,10 @@
 package com.mydemo.spring_temporal.config;
 
-
 import com.mydemo.spring_temporal.activities.TravelActivitiesImpl;
+import com.mydemo.spring_temporal.repository.BookingProgressRepository;
+import com.mydemo.spring_temporal.repository.UserRepository;
 import com.mydemo.spring_temporal.workflow.TravelWorkflowImpl;
+import com.mydemo.spring_temporal.workflow.SessionWorkflowImpl;
 import io.temporal.client.WorkflowClient;
 import io.temporal.serviceclient.WorkflowServiceStubs;
 import io.temporal.worker.Worker;
@@ -24,11 +26,19 @@ public class TemporalConfig {
     }
 
     @Bean
-    public WorkerFactory workerFactory(WorkflowClient client) {
+    public WorkerFactory workerFactory(WorkflowClient client,
+                                       UserRepository userRepository,
+                                       BookingProgressRepository progressRepository) {
         WorkerFactory factory = WorkerFactory.newInstance(client);
-        Worker worker = factory.newWorker("TRAVEL_TASK_QUEUE");
-        worker.registerWorkflowImplementationTypes(TravelWorkflowImpl.class);
-        worker.registerActivitiesImplementations(new TravelActivitiesImpl());
+
+
+        Worker bookingWorker = factory.newWorker("TRAVEL_TASK_QUEUE");
+        bookingWorker.registerWorkflowImplementationTypes(TravelWorkflowImpl.class);
+        bookingWorker.registerActivitiesImplementations(
+                new TravelActivitiesImpl(userRepository, progressRepository));
+
+        Worker sessionWorker = factory.newWorker("SESSION_TASK_QUEUE");
+        sessionWorker.registerWorkflowImplementationTypes(SessionWorkflowImpl.class);
 
         return factory;
     }

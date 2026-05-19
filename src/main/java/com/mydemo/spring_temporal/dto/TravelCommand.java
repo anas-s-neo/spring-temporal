@@ -11,4 +11,5 @@ public class TravelCommand {
     private ActionType type;
     private String userId;
     private TravelRequest details;
+    private String password;
 }
