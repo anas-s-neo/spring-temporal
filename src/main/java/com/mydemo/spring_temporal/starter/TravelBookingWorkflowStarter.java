@@ -2,13 +2,15 @@ package com.mydemo.spring_temporal.starter;
 
 import com.mydemo.spring_temporal.activities.UserActivities;
 import com.mydemo.spring_temporal.dto.*;
-import com.mydemo.spring_temporal.workflow.TravelWorkflow;
 import com.mydemo.spring_temporal.workflow.SessionWorkflow;
+import com.mydemo.spring_temporal.workflow.TravelWorkflow;
 import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowOptions;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 @Component
+@Slf4j
 public class TravelBookingWorkflowStarter {
 
     private final WorkflowClient client;
@@ -19,143 +21,112 @@ public class TravelBookingWorkflowStarter {
         this.userActivities = userActivities;
     }
 
-    public Object handleCommand(TravelCommand command) {
-        switch (command.getType()) {
-            case SIGNUP: {
-                AuthRequest authRequest = new AuthRequest(command.getUserId(), command.getPassword());
-                AuthResponse response = userActivities.signUp(authRequest);
-                if (response.isSuccess()) {
-                    createSessionWorkflow(response.getUserId());
-                }
-                return response;
-            }
-
-            case LOGIN: {
-                AuthRequest authRequest = new AuthRequest(command.getUserId(), command.getPassword());
-                AuthResponse response = userActivities.login(authRequest);
-                if (response.isSuccess()) {
-                    createSessionWorkflow(response.getUserId());
-                }
-                return response;
-            }
-
-            case LOGOUT: {
-                userActivities.logout(command.getUserId());
-                safelyEndSession(command.getUserId());
-                return "User " + command.getUserId() + " logged out successfully";
-            }
-
-            case START:
-                return startBookingWorkflow(command);
-
-            case RESUME:
-                return resumeBookingWorkflow(command.getUserId());
-
-            default:
-                sendSignalToWorkflow(command);
-                return "Signal " + command.getType() + " sent to workflow: travel_" + command.getUserId();
-        }
+    public Object execute(TravelCommand command) {
+        return switch (command.getType()) {
+            case SIGNUP  -> handleAuth(command, true);
+            case LOGIN   -> handleAuth(command, false);
+            case LOGOUT  -> logout(command.getUserId());
+            case START   -> startBooking(command);
+            case RESUME  -> resumeBooking(command.getUserId());
+            default      -> sendSignal(command);
+        };
     }
 
-    private void createSessionWorkflow(String userId) {
+    private AuthResponse handleAuth(TravelCommand cmd, boolean isSignup) {
+        var request = new AuthRequest(cmd.getUserId(), cmd.getPassword());
+        var response = isSignup ? userActivities.signUp(request) : userActivities.login(request);
+        if (response.isSuccess()) {
+            startSessionIfNotRunning(response.getUserId());
+        }
+        return response;
+    }
+
+    private String logout(String userId) {
+        userActivities.logout(userId);
+        safelyEndSession(userId);
+        return "Logged out: " + userId;
+    }
+
+    private String startBooking(TravelCommand cmd) {
+        var wf = client.newWorkflowStub(
+                TravelWorkflow.class,
+                WorkflowOptions.newBuilder()
+                        .setTaskQueue("TRAVEL_TASK_QUEUE")
+                        .setWorkflowId("travel_" + cmd.getUserId())
+                        .build()
+        );
+        updateSession(cmd.getUserId(), BookingState.NOT_STARTED, cmd.getDetails());
+        WorkflowClient.start(wf::bookTrip, cmd.getDetails());
+        return "Booking started for: " + cmd.getUserId();
+    }
+
+    private String resumeBooking(String userId) {
+        var progress = getProgress(userId);
+        if (progress == null || progress.getWorkflowId() == null) {
+            return "No booking to resume for: " + userId;
+        }
+        signalExistingBooking(userId, new ActionSignal(ActionType.RESUME, progress.getCurrentState().name()));
+        return "Resumed from: " + progress.getCurrentState();
+    }
+
+    private String sendSignal(TravelCommand cmd) {
+        signalExistingBooking(cmd.getUserId(), new ActionSignal(cmd.getType(), null));
+        return cmd.getType() + " signal sent to: " + cmd.getUserId();
+    }
+
+    private void startSessionIfNotRunning(String userId) {
         try {
-            SessionWorkflow sessionWorkflow = client.newWorkflowStub(
+            var session = client.newWorkflowStub(
                     SessionWorkflow.class,
                     WorkflowOptions.newBuilder()
                             .setTaskQueue("SESSION_TASK_QUEUE")
                             .setWorkflowId("session_" + userId)
                             .build()
             );
-            WorkflowClient.start(sessionWorkflow::manageSession, userId);
+            WorkflowClient.start(session::manageSession, userId);
         } catch (Exception e) {
-
+            log.debug("Session already exists for: {}", userId);
         }
     }
 
     private void safelyEndSession(String userId) {
         try {
-            SessionWorkflow sessionWorkflow = client.newWorkflowStub(
-                    SessionWorkflow.class, "session_" + userId);
-            sessionWorkflow.endSession();
+            var session = client.newWorkflowStub(SessionWorkflow.class, "session_" + userId);
+            session.endSession();
         } catch (Exception e) {
-
+            log.debug("Session not found or already ended for: {}", userId);
         }
     }
 
-    private void safelyUpdateSessionProgress(String userId, BookingState state,
-                                             TravelRequest request, String workflowId) {
+    private void updateSession(String userId, BookingState state, TravelRequest details) {
         try {
-            SessionWorkflow sessionWorkflow = client.newWorkflowStub(
-                    SessionWorkflow.class, "session_" + userId);
-
-            BookingProgress progress = new BookingProgress();
+            var session = client.newWorkflowStub(SessionWorkflow.class, "session_" + userId);
+            var progress = new BookingProgress();
             progress.setUserId(userId);
             progress.setCurrentState(state);
-            progress.setTravelRequest(request);
-            progress.setWorkflowId(workflowId);
-
-            sessionWorkflow.updateBookingProgress(progress);
+            progress.setTravelRequest(details);
+            progress.setWorkflowId("travel_" + userId);
+            session.updateBookingProgress(progress);
         } catch (Exception e) {
-            createSessionWorkflow(userId);
-            try {
-                Thread.sleep(500);
-                SessionWorkflow sessionWorkflow = client.newWorkflowStub(
-                        SessionWorkflow.class, "session_" + userId);
-
-                BookingProgress progress = new BookingProgress();
-                progress.setUserId(userId);
-                progress.setCurrentState(state);
-                progress.setTravelRequest(request);
-                progress.setWorkflowId(workflowId);
-
-                sessionWorkflow.updateBookingProgress(progress);
-            } catch (Exception ex) {
-                System.err.println("Could not update session progress: " + ex.getMessage());
-            }
+            log.debug("Could not update session for: {}", userId);
         }
     }
 
-    private String startBookingWorkflow(TravelCommand command) {
-        String workflowId = "travel_" + command.getUserId();
-        TravelWorkflow workflow = client.newWorkflowStub(
-                TravelWorkflow.class,
-                WorkflowOptions.newBuilder()
-                        .setTaskQueue("TRAVEL_TASK_QUEUE")
-                        .setWorkflowId(workflowId)
-                        .build()
-        );
-
-        safelyUpdateSessionProgress(command.getUserId(), BookingState.NOT_STARTED,
-                command.getDetails(), workflowId);
-
-        WorkflowClient.start(workflow::bookTrip, command.getDetails());
-        return "Booking started for user: " + command.getUserId();
-    }
-
-    private String resumeBookingWorkflow(String userId) {
+    private BookingProgress getProgress(String userId) {
         try {
-            SessionWorkflow sessionWorkflow = client.newWorkflowStub(
-                    SessionWorkflow.class, "session_" + userId);
-            BookingProgress progress = sessionWorkflow.getCurrentProgress();
-
-            if (progress == null || progress.getWorkflowId() == null) {
-                return "No booking to resume for user: " + userId;
-            }
-
-            TravelWorkflow travelWorkflow = client.newWorkflowStub(
-                    TravelWorkflow.class, progress.getWorkflowId());
-            travelWorkflow.onAction(new ActionSignal(
-                    ActionType.RESUME, progress.getCurrentState().name()));
-
-            return "Resuming booking from state: " + progress.getCurrentState();
+            return client.newWorkflowStub(SessionWorkflow.class, "session_" + userId)
+                    .getCurrentProgress();
         } catch (Exception e) {
-            return "No session found. Please login first.";
+            return null;
         }
     }
 
-    private void sendSignalToWorkflow(TravelCommand command) {
-        TravelWorkflow workflow = client.newWorkflowStub(
-                TravelWorkflow.class, "travel_" + command.getUserId());
-        workflow.onAction(new ActionSignal(command.getType(), null));
+    private void signalExistingBooking(String userId, ActionSignal signal) {
+        try {
+            var wf = client.newWorkflowStub(TravelWorkflow.class, "travel_" + userId);
+            wf.onAction(signal);
+        } catch (Exception e) {
+            log.error("Failed to signal workflow for: {}", userId, e);
+        }
     }
 }

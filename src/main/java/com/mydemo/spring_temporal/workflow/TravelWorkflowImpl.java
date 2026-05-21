@@ -46,7 +46,10 @@ public class TravelWorkflowImpl implements TravelWorkflow {
             activities.arrangeTransport(request);
         }
 
-        Workflow.await(Duration.ofMinutes(2), () -> confirmed || cancelled);
+//        Workflow.await(Duration.ofMinutes(2), () -> confirmed || cancelled);
+
+        Workflow.await(Duration.ofMinutes(5), () -> confirmed || cancelled);
+
 
         if (cancelled || !confirmed) {
             if (!cancelled && !confirmed) {
