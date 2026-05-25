@@ -9,7 +9,7 @@ echo ""
 echo "=== STEP 1: SIGNUP  ==="
 SIGNUP_RESP=$(curl -s -X POST $BASE_URL/signup \
   -H "Content-Type: application/json" \
-  -d '{"type":"SIGNUP","userId":"gliam lawson","password":"password123"}')
+  -d '{"type":"SIGNUP","userId":"raikkonen","password":"password123"}')
 echo "$SIGNUP_RESP"
 USER_ID=$(echo "$SIGNUP_RESP" | grep -o '"userId":"[^"]*' | head -1 | cut -d'"' -f4)
 echo " User ID: $USER_ID"
@@ -19,7 +19,7 @@ echo " User ID: $USER_ID"
 echo -e "\n=== STEP 2: LOGIN ==="
 LOGIN_RESP=$(curl -s -X POST $BASE_URL/login \
   -H "Content-Type: application/json" \
-  -d '{"type":"LOGIN","userId":"liam lawson","password":"password123"}')
+  -d '{"type":"LOGIN","userId":"raikkonen","password":"password123"}')
 echo "$LOGIN_RESP"
 echo " Session created"
 
@@ -59,7 +59,7 @@ sleep 2
 echo -e "\n=== STEP 5: LOGIN AGAIN (User returns) ==="
 LOGIN_RESP2=$(curl -s -X POST $BASE_URL/login \
   -H "Content-Type: application/json" \
-  -d '{"type":"LOGIN","userId":"liam lawson","password":"password123"}')
+  -d '{"type":"LOGIN","userId":"raikkonen","password":"password123"}')
 echo "$LOGIN_RESP2"
 echo " Session re-created"
 

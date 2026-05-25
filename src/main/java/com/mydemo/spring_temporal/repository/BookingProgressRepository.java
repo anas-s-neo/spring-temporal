@@ -3,6 +3,7 @@ package com.mydemo.spring_temporal.repository;
 import com.mydemo.spring_temporal.dto.BookingProgress;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -22,5 +23,9 @@ public class BookingProgressRepository {
 
     public void deleteByUserId(String userId) {
         progressMap.remove(userId);
+    }
+
+    public Collection<BookingProgress> findAll() {
+        return progressMap.values();
     }
 }

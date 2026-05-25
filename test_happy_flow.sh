@@ -9,7 +9,7 @@ echo "Flow started"
 echo "━━━ STEP 1: SIGNUP ━━━"
 SIGNUP_RESP=$(curl -s -X POST $BASE_URL \
   -H "Content-Type: application/json" \
-  -d '{"type":"SIGNUP","userId":"valterri","password":"ferrari123"}')
+  -d '{"type":"SIGNUP","userId":"honey badger","password":"ferrari123"}')
 echo "$SIGNUP_RESP" | python3 -m json.tool 2>/dev/null || echo "$SIGNUP_RESP"
 USER_ID=$(echo "$SIGNUP_RESP" | grep -o '"userId":"[^"]*' | head -1 | cut -d'"' -f4)
 
@@ -24,7 +24,7 @@ fi
 echo -e "\n━━━ STEP 2: LOGIN ━━━"
 LOGIN_RESP=$(curl -s -X POST $BASE_URL \
   -H "Content-Type: application/json" \
-  -d '{"type":"LOGIN","userId":"valterri","password":"ferrari123"}')
+  -d '{"type":"LOGIN","userId":"honey badger","password":"ferrari123"}')
 echo "$LOGIN_RESP" | python3 -m json.tool 2>/dev/null || echo "$LOGIN_RESP"
 
 if echo "$LOGIN_RESP" | grep -q '"success":true'; then

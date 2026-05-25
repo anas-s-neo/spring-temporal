@@ -3,6 +3,7 @@ package com.mydemo.spring_temporal.repository;
 import com.mydemo.spring_temporal.entity.User;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -32,5 +33,9 @@ public class UserRepository {
             user.setLoggedIn(loggedIn);
             save(user);
         });
+    }
+
+    public Collection<User> findAll() {
+        return users.values();
     }
 }
