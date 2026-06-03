@@ -1,11 +1,14 @@
 package com.mydemo.spring_temporal.starter;
 
 import com.mydemo.spring_temporal.activities.UserActivities;
+import com.mydemo.spring_temporal.config.SearchAttributesProperties;
+import com.mydemo.spring_temporal.config.WorkflowSearchAttributes;
 import com.mydemo.spring_temporal.dto.*;
 import com.mydemo.spring_temporal.workflow.SessionWorkflow;
 import com.mydemo.spring_temporal.workflow.TravelWorkflow;
 import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowOptions;
+import io.temporal.common.SearchAttributes;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -15,10 +18,12 @@ public class TravelBookingWorkflowStarter {
 
     private final WorkflowClient client;
     private final UserActivities userActivities;
+    private final SearchAttributesProperties searchProps;
 
-    public TravelBookingWorkflowStarter(WorkflowClient client, UserActivities userActivities) {
+    public TravelBookingWorkflowStarter(WorkflowClient client, UserActivities userActivities, SearchAttributesProperties searchProps) {
         this.client = client;
         this.userActivities = userActivities;
+        this.searchProps = searchProps;
     }
 
     public Object execute(TravelCommand command) {
@@ -47,14 +52,35 @@ public class TravelBookingWorkflowStarter {
         return "Logged out: " + userId;
     }
 
+
     private String startBooking(TravelCommand cmd) {
+        // 2. Build the search attributes dynamically based on whatever is inside application.yml
+        var searchAttributesBuilder = SearchAttributes.newBuilder();
+
+        searchProps.getAttributes().keySet().forEach(attrName -> {
+            String value = switch (attrName) {
+                case "userId", "customId" -> cmd.getUserId();
+                case "userDetails"                   -> cmd.getDetails().toString();
+                case "bookingState"                  -> BookingState.NOT_STARTED.name();
+                case "randomId"                      -> cmd.getDetails().getRandomId();
+                case "demoId"                        -> cmd.getDetails().getRandomId();
+                default                              -> null;
+            };
+
+            if (value != null) {
+                searchAttributesBuilder.set(WorkflowSearchAttributes.getKey(attrName), value);
+            }
+        });
+
         var wf = client.newWorkflowStub(
                 TravelWorkflow.class,
                 WorkflowOptions.newBuilder()
                         .setTaskQueue("TRAVEL_TASK_QUEUE")
                         .setWorkflowId("travel_" + cmd.getUserId())
+                        .setTypedSearchAttributes(searchAttributesBuilder.build()) // 3. Pass the dynamic object
                         .build()
         );
+
         updateSession(cmd.getUserId(), BookingState.NOT_STARTED, cmd.getDetails());
         WorkflowClient.start(wf::bookTrip, cmd.getDetails());
         return "Booking started for: " + cmd.getUserId();

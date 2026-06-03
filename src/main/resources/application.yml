@@ -1,0 +1,20 @@
+spring:
+  application:
+    name: spring-temporal
+  main:
+    allow-circular-references: true
+
+server:
+  port: 9191
+
+# Search attributes configuration for Temporal (name -> type)
+# Supported type values: KEYWORD, TEXT, INT, DOUBLE, BOOL, DATETIME
+temporal:
+  search-attributes:
+    attributes:
+      userId: KEYWORD
+      bookingState: KEYWORD
+      customId: KEYWORD
+      userDetails: KEYWORD
+      randomId: KEYWORD
+      demoId: KEYWORD
