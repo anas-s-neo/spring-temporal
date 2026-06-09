@@ -26,6 +26,9 @@ public class TravelWorkflowImpl implements TravelWorkflow {
     private BookingState startFromState = BookingState.NOT_STARTED;
     private TravelRequest travelRequest;
 
+    private boolean airlineSelectionRequested = false;
+    private boolean flightStepCompleted = false;
+
     @Override
     public void bookTrip(TravelRequest request) {
         this.travelRequest = request;
@@ -40,28 +43,40 @@ public class TravelWorkflowImpl implements TravelWorkflow {
 
         if (shouldExecuteStep(BookingState.FLIGHT_BOOKED)) {
 
-            AirlineSelectionResult airlineResult = runAirlineSelectionSubflow(request.getUserId());
+            // Wait up to 5 seconds for REQUEST_AIRLINE_SELECTION signal.
+            // If signal fires → airlineSelectionRequested = true → subflow runs.
+            // If 5 seconds pass with no signal → default direct booking.
+            Workflow.await(Duration.ofSeconds(5), () -> airlineSelectionRequested);
 
-            if (!airlineResult.isSelected()) {
+            if (airlineSelectionRequested) {
                 Workflow.getLogger(TravelWorkflowImpl.class)
-                        .warn("[TravelWorkflow] No airline selected for user: {}. Cancelling booking and logging out.",
+                        .info("[TravelWorkflow] Airline selection requested for user: {}. Launching subflow.",
                                 request.getUserId());
 
-                activities.cancelBooking(request);
-                Workflow.upsertTypedSearchAttributes(
-                        WorkflowSearchAttributes.getKey("bookingState").valueSet("CANCELLED")
-                );
-                return;
+                AirlineSelectionResult airlineResult = runAirlineSelectionSubflow(request.getUserId());
+
+                if (!airlineResult.isSelected()) {
+                    Workflow.getLogger(TravelWorkflowImpl.class)
+                            .warn("[TravelWorkflow] No airline selected for user: {}. Cancelling.", request.getUserId());
+                    activities.cancelBooking(request);
+                    Workflow.upsertTypedSearchAttributes(
+                            WorkflowSearchAttributes.getKey("bookingState").valueSet("CANCELLED"));
+                    return;
+                }
+
+                Workflow.getLogger(TravelWorkflowImpl.class)
+                        .info("[TravelWorkflow] Airline '{}' selected. Proceeding.",
+                                airlineResult.getSelectedAirline());
+            } else {
+                Workflow.getLogger(TravelWorkflowImpl.class)
+                        .info("[TravelWorkflow] No airline selection requested for user: {}. Booking flight directly.",
+                                request.getUserId());
             }
 
-            Workflow.getLogger(TravelWorkflowImpl.class)
-                    .info("[TravelWorkflow] Airline selected: {} for user: {}. Proceeding with flight booking.",
-                            airlineResult.getSelectedAirline(), request.getUserId());
-
             activities.bookFlight(request);
+            flightStepCompleted = true;
             Workflow.upsertTypedSearchAttributes(
-                    WorkflowSearchAttributes.getKey("bookingState").valueSet(BookingState.FLIGHT_BOOKED.name())
-            );
+                    WorkflowSearchAttributes.getKey("bookingState").valueSet(BookingState.FLIGHT_BOOKED.name()));
             Workflow.getLogger(TravelWorkflowImpl.class)
                     .info("[SearchAttr] bookingState set to: {}", BookingState.FLIGHT_BOOKED.name());
         }
@@ -69,8 +84,7 @@ public class TravelWorkflowImpl implements TravelWorkflow {
         if (shouldExecuteStep(BookingState.HOTEL_BOOKED)) {
             activities.bookHotel(request);
             Workflow.upsertTypedSearchAttributes(
-                    WorkflowSearchAttributes.getKey("bookingState").valueSet(BookingState.HOTEL_BOOKED.name())
-            );
+                    WorkflowSearchAttributes.getKey("bookingState").valueSet(BookingState.HOTEL_BOOKED.name()));
             Workflow.getLogger(TravelWorkflowImpl.class)
                     .info("[SearchAttr] bookingState set to: {}", BookingState.HOTEL_BOOKED.name());
         }
@@ -78,8 +92,7 @@ public class TravelWorkflowImpl implements TravelWorkflow {
         if (shouldExecuteStep(BookingState.TRANSPORT_ARRANGED)) {
             activities.arrangeTransport(request);
             Workflow.upsertTypedSearchAttributes(
-                    WorkflowSearchAttributes.getKey("bookingState").valueSet(BookingState.TRANSPORT_ARRANGED.name())
-            );
+                    WorkflowSearchAttributes.getKey("bookingState").valueSet(BookingState.TRANSPORT_ARRANGED.name()));
             Workflow.getLogger(TravelWorkflowImpl.class)
                     .info("[SearchAttr] bookingState set to: {}", BookingState.TRANSPORT_ARRANGED.name());
         }
@@ -96,13 +109,39 @@ public class TravelWorkflowImpl implements TravelWorkflow {
             activities.cancelFlight(request);
             activities.cancelBooking(request);
             Workflow.upsertTypedSearchAttributes(
-                    WorkflowSearchAttributes.getKey("bookingState").valueSet("CANCELLED")
-            );
+                    WorkflowSearchAttributes.getKey("bookingState").valueSet("CANCELLED"));
         } else {
             activities.confirmBooking(request);
             Workflow.upsertTypedSearchAttributes(
-                    WorkflowSearchAttributes.getKey("bookingState").valueSet("CONFIRMED")
-            );
+                    WorkflowSearchAttributes.getKey("bookingState").valueSet("CONFIRMED"));
+        }
+    }
+
+    @Override
+    public String requestAirlineSelection() {
+        if (flightStepCompleted) {
+            Workflow.getLogger(TravelWorkflowImpl.class)
+                    .warn("[TravelWorkflow] requestAirlineSelection() called too late — flight already booked. Ignoring.");
+            return "[TravelWorkflow] requestAirlineSelection() called too late — flight already booked. Ignoring.";
+        }
+        if (airlineSelectionRequested) {
+            Workflow.getLogger(TravelWorkflowImpl.class)
+                    .warn("[TravelWorkflow] requestAirlineSelection() already called. Ignoring duplicate.");
+            return "[TravelWorkflow] requestAirlineSelection() already called. Ignoring duplicate.";
+        }
+        airlineSelectionRequested = true;
+        String msg = "[TravelWorkflow] requestAirlineSelection() signal received. Subflow will trigger.";
+        Workflow.getLogger(TravelWorkflowImpl.class)
+                .info(msg);
+        return msg;
+    }
+
+    public void validateRequestAirlineSelection() {
+        if (flightStepCompleted) {
+            throw new IllegalStateException("Cannot request airline selection: flight already booked.");
+        }
+        if (airlineSelectionRequested) {
+            throw new IllegalStateException("Cannot request airline selection: already requested.");
         }
     }
 
