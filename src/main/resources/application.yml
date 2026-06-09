@@ -18,3 +18,5 @@ temporal:
       userDetails: KEYWORD
       randomId: KEYWORD
       demoId: KEYWORD
+
+      demoId2: KEYWORD

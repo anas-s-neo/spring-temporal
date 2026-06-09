@@ -4,6 +4,7 @@ import com.mydemo.spring_temporal.activities.UserActivities;
 import com.mydemo.spring_temporal.config.SearchAttributesProperties;
 import com.mydemo.spring_temporal.config.WorkflowSearchAttributes;
 import com.mydemo.spring_temporal.dto.*;
+import com.mydemo.spring_temporal.workflow.FlightSelectionWorkflow;
 import com.mydemo.spring_temporal.workflow.SessionWorkflow;
 import com.mydemo.spring_temporal.workflow.TravelWorkflow;
 import io.temporal.client.WorkflowClient;
@@ -11,6 +12,8 @@ import io.temporal.client.WorkflowOptions;
 import io.temporal.common.SearchAttributes;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
+
+import java.util.List;
 
 @Component
 @Slf4j
@@ -20,7 +23,9 @@ public class TravelBookingWorkflowStarter {
     private final UserActivities userActivities;
     private final SearchAttributesProperties searchProps;
 
-    public TravelBookingWorkflowStarter(WorkflowClient client, UserActivities userActivities, SearchAttributesProperties searchProps) {
+    public TravelBookingWorkflowStarter(WorkflowClient client,
+                                        UserActivities userActivities,
+                                        SearchAttributesProperties searchProps) {
         this.client = client;
         this.userActivities = userActivities;
         this.searchProps = searchProps;
@@ -28,12 +33,13 @@ public class TravelBookingWorkflowStarter {
 
     public Object execute(TravelCommand command) {
         return switch (command.getType()) {
-            case SIGNUP  -> handleAuth(command, true);
-            case LOGIN   -> handleAuth(command, false);
-            case LOGOUT  -> logout(command.getUserId());
-            case START   -> startBooking(command);
-            case RESUME  -> resumeBooking(command.getUserId());
-            default      -> sendSignal(command);
+            case SIGNUP         -> handleAuth(command, true);
+            case LOGIN          -> handleAuth(command, false);
+            case LOGOUT         -> logout(command.getUserId());
+            case START          -> startBooking(command);
+            case RESUME         -> resumeBooking(command.getUserId());
+            case SELECT_AIRLINE -> selectAirline(command);
+            default             -> sendSignal(command);
         };
     }
 
@@ -52,21 +58,19 @@ public class TravelBookingWorkflowStarter {
         return "Logged out: " + userId;
     }
 
-
     private String startBooking(TravelCommand cmd) {
-        // 2. Build the search attributes dynamically based on whatever is inside application.yml
         var searchAttributesBuilder = SearchAttributes.newBuilder();
 
         searchProps.getAttributes().keySet().forEach(attrName -> {
             String value = switch (attrName) {
                 case "userId", "customId" -> cmd.getUserId();
-                case "userDetails"                   -> cmd.getDetails().toString();
-                case "bookingState"                  -> BookingState.NOT_STARTED.name();
-                case "randomId"                      -> cmd.getDetails().getRandomId();
-                case "demoId"                        -> cmd.getDetails().getRandomId();
-                default                              -> null;
+                case "userDetails"        -> cmd.getDetails().toString();
+                case "bookingState"       -> BookingState.NOT_STARTED.name();
+                case "randomId"           -> cmd.getDetails().getRandomId();
+                case "demoId"             -> cmd.getDetails().getRandomId();
+                case "demoId2"            -> cmd.getDetails().getRandomId();
+                default                   -> null;
             };
-
             if (value != null) {
                 searchAttributesBuilder.set(WorkflowSearchAttributes.getKey(attrName), value);
             }
@@ -77,13 +81,16 @@ public class TravelBookingWorkflowStarter {
                 WorkflowOptions.newBuilder()
                         .setTaskQueue("TRAVEL_TASK_QUEUE")
                         .setWorkflowId("travel_" + cmd.getUserId())
-                        .setTypedSearchAttributes(searchAttributesBuilder.build()) // 3. Pass the dynamic object
+                        .setTypedSearchAttributes(searchAttributesBuilder.build())
                         .build()
         );
 
         updateSession(cmd.getUserId(), BookingState.NOT_STARTED, cmd.getDetails());
         WorkflowClient.start(wf::bookTrip, cmd.getDetails());
-        return "Booking started for: " + cmd.getUserId();
+
+        return "Booking started for: " + cmd.getUserId()
+                + ". Please select an airline within 5 seconds: "
+                + List.of("IndiGo", "Air India", "SpiceJet");
     }
 
     private String resumeBooking(String userId) {
@@ -93,6 +100,21 @@ public class TravelBookingWorkflowStarter {
         }
         signalExistingBooking(userId, new ActionSignal(ActionType.RESUME, progress.getCurrentState().name()));
         return "Resumed from: " + progress.getCurrentState();
+    }
+
+    private String selectAirline(TravelCommand cmd) {
+        try {
+            String childWorkflowId = "flight_selection_" + cmd.getUserId();
+            FlightSelectionWorkflow child = client.newWorkflowStub(
+                    FlightSelectionWorkflow.class,
+                    childWorkflowId
+            );
+            child.submitAirlineChoice(cmd.getPassword());
+            return "Airline '" + cmd.getPassword() + "' submitted for user: " + cmd.getUserId();
+        } catch (Exception e) {
+            log.error("Failed to signal airline selection for user: {}", cmd.getUserId(), e);
+            return "Failed to submit airline selection — booking may have already timed out.";
+        }
     }
 
     private String sendSignal(TravelCommand cmd) {
