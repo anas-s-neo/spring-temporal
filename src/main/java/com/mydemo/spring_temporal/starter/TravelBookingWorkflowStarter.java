@@ -9,11 +9,11 @@ import com.mydemo.spring_temporal.workflow.SessionWorkflow;
 import com.mydemo.spring_temporal.workflow.TravelWorkflow;
 import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowOptions;
+import io.temporal.client.WorkflowStub;
 import io.temporal.common.SearchAttributes;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
-import java.util.List;
 
 @Component
 @Slf4j
@@ -33,13 +33,14 @@ public class TravelBookingWorkflowStarter {
 
     public Object execute(TravelCommand command) {
         return switch (command.getType()) {
-            case SIGNUP         -> handleAuth(command, true);
-            case LOGIN          -> handleAuth(command, false);
-            case LOGOUT         -> logout(command.getUserId());
-            case START          -> startBooking(command);
-            case RESUME         -> resumeBooking(command.getUserId());
-            case SELECT_AIRLINE -> selectAirline(command);
-            default             -> sendSignal(command);
+            case SIGNUP                    -> handleAuth(command, true);
+            case LOGIN                     -> handleAuth(command, false);
+            case LOGOUT                    -> logout(command.getUserId());
+            case START                     -> startBooking(command);
+            case RESUME                    -> resumeBooking(command.getUserId());
+            case REQUEST_AIRLINE_SELECTION -> requestAirlineSelection(command); // NEW
+            case SELECT_AIRLINE            -> selectAirline(command);
+            default                        -> sendSignal(command);
         };
     }
 
@@ -89,8 +90,8 @@ public class TravelBookingWorkflowStarter {
         WorkflowClient.start(wf::bookTrip, cmd.getDetails());
 
         return "Booking started for: " + cmd.getUserId()
-                + ". Please select an airline within 5 seconds: "
-                + List.of("IndiGo", "Air India", "SpiceJet");
+                + ". Default flow will auto-book flight in 5 seconds. "
+                + "To choose an airline instead, call REQUEST_AIRLINE_SELECTION within 5 seconds.";
     }
 
     private String resumeBooking(String userId) {
@@ -102,12 +103,25 @@ public class TravelBookingWorkflowStarter {
         return "Resumed from: " + progress.getCurrentState();
     }
 
+    private String requestAirlineSelection(TravelCommand cmd) {
+        try {
+            // Use a typed workflow stub to invoke the @UpdateMethod directly.
+            var wf = client.newWorkflowStub(TravelWorkflow.class, "travel_" + cmd.getUserId());
+            String response = wf.requestAirlineSelection();
+            log.info("Airline selection update accepted for user: {}", cmd.getUserId());
+            return response;
+        } catch (Exception e) {
+            log.warn("Airline selection update rejected for user: {}. Reason: {}",
+                    cmd.getUserId(), e.getMessage());
+            return "Airline selection rejected: " + e.getMessage();
+        }
+    }
+
     private String selectAirline(TravelCommand cmd) {
         try {
-            String childWorkflowId = "flight_selection_" + cmd.getUserId();
             FlightSelectionWorkflow child = client.newWorkflowStub(
                     FlightSelectionWorkflow.class,
-                    childWorkflowId
+                    "flight_selection_" + cmd.getUserId()
             );
             child.submitAirlineChoice(cmd.getPassword());
             return "Airline '" + cmd.getPassword() + "' submitted for user: " + cmd.getUserId();
