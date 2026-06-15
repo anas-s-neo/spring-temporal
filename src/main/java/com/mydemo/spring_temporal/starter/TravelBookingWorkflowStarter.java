@@ -9,7 +9,6 @@ import com.mydemo.spring_temporal.workflow.SessionWorkflow;
 import com.mydemo.spring_temporal.workflow.TravelWorkflow;
 import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowOptions;
-import io.temporal.client.WorkflowStub;
 import io.temporal.common.SearchAttributes;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -105,15 +104,19 @@ public class TravelBookingWorkflowStarter {
 
     private String requestAirlineSelection(TravelCommand cmd) {
         try {
-            // Use a typed workflow stub to invoke the @UpdateMethod directly.
-            var wf = client.newWorkflowStub(TravelWorkflow.class, "travel_" + cmd.getUserId());
-            String response = wf.requestAirlineSelection();
-            log.info("Airline selection update accepted for user: {}", cmd.getUserId());
-            return response;
+            TravelWorkflow wf = client.newWorkflowStub(
+                    TravelWorkflow.class,
+                    "travel_" + cmd.getUserId()
+            );
+            wf.requestAirlineSelection();
+            log.info("Airline selection signal sent for user: {}", cmd.getUserId());
+            return "Airline selection triggered for user: " + cmd.getUserId()
+                    + ". Available airlines: "
+                    + "Submit your choice within 5 seconds using SELECT_AIRLINE.";
         } catch (Exception e) {
-            log.warn("Airline selection update rejected for user: {}. Reason: {}",
+            log.warn("Failed to send airline selection signal for user: {}. Reason: {}",
                     cmd.getUserId(), e.getMessage());
-            return "Airline selection rejected: " + e.getMessage();
+            return "Failed to trigger airline selection: " + e.getMessage();
         }
     }
 

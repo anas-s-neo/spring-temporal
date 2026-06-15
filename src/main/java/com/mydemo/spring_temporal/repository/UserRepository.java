@@ -33,4 +33,8 @@ public class UserRepository {
             save(user);
         });
     }
+
+    public java.util.List<User> findAll() {
+        return new java.util.ArrayList<>(users.values());
+    }
 }

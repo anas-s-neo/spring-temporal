@@ -20,7 +20,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.DependsOn;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -50,7 +49,6 @@ public class TemporalConfig {
     }
 
     @Bean
-//    @DependsOn("registerSearchAttributes")
     public Boolean registerSearchAttributes(OperatorServiceStubs operatorStubs,
                                             SearchAttributesProperties searchProps) {
         Map<String, IndexedValueType> desired = new HashMap<>();

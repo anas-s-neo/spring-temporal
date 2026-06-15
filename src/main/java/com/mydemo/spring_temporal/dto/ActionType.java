@@ -26,6 +26,9 @@ public enum ActionType {
     },
     SELECT_AIRLINE {
         @Override public void apply(TravelWorkflowImpl state) {}
+    },
+    REQUEST_AIRLINE_SELECTION {
+        @Override public void apply(TravelWorkflowImpl state) {}
     };
 
     public abstract void apply(TravelWorkflowImpl state);

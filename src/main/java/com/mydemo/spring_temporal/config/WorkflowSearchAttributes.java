@@ -7,7 +7,6 @@ import java.util.concurrent.ConcurrentHashMap;
 
 public class WorkflowSearchAttributes {
 
-    // Store the generated typed keys globally after reading from YML
     private static final Map<String, SearchAttributeKey<String>> keysMap = new ConcurrentHashMap<>();
 
     public static void init(Set<String> attributeNames) {

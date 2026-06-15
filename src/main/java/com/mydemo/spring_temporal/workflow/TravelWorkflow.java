@@ -9,11 +9,13 @@ import io.temporal.workflow.SignalMethod;
 @WorkflowInterface
 public interface TravelWorkflow {
 
-
     @WorkflowMethod
     void bookTrip(TravelRequest request);
 
-
     @SignalMethod
     void onAction(ActionSignal signal);
+
+    @SignalMethod
+    void  requestAirlineSelection();
+
 }

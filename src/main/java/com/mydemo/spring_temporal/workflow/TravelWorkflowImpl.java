@@ -42,10 +42,6 @@ public class TravelWorkflowImpl implements TravelWorkflow {
         Workflow.upsertTypedSearchAttributes(WorkflowSearchAttributes.getKey("demoId2").valueSet(request.getRandomId()));
 
         if (shouldExecuteStep(BookingState.FLIGHT_BOOKED)) {
-
-            // Wait up to 5 seconds for REQUEST_AIRLINE_SELECTION signal.
-            // If signal fires → airlineSelectionRequested = true → subflow runs.
-            // If 5 seconds pass with no signal → default direct booking.
             Workflow.await(Duration.ofSeconds(5), () -> airlineSelectionRequested);
 
             if (airlineSelectionRequested) {
@@ -118,31 +114,22 @@ public class TravelWorkflowImpl implements TravelWorkflow {
     }
 
     @Override
-    public String requestAirlineSelection() {
+    public void requestAirlineSelection() {
         if (flightStepCompleted) {
             Workflow.getLogger(TravelWorkflowImpl.class)
                     .warn("[TravelWorkflow] requestAirlineSelection() called too late — flight already booked. Ignoring.");
-            return "[TravelWorkflow] requestAirlineSelection() called too late — flight already booked. Ignoring.";
+            return;
         }
         if (airlineSelectionRequested) {
             Workflow.getLogger(TravelWorkflowImpl.class)
                     .warn("[TravelWorkflow] requestAirlineSelection() already called. Ignoring duplicate.");
-            return "[TravelWorkflow] requestAirlineSelection() already called. Ignoring duplicate.";
+
+            return;
         }
         airlineSelectionRequested = true;
-        String msg = "[TravelWorkflow] requestAirlineSelection() signal received. Subflow will trigger.";
         Workflow.getLogger(TravelWorkflowImpl.class)
-                .info(msg);
-        return msg;
-    }
+                .info("[TravelWorkflow] requestAirlineSelection() signal received. Subflow will trigger.");
 
-    public void validateRequestAirlineSelection() {
-        if (flightStepCompleted) {
-            throw new IllegalStateException("Cannot request airline selection: flight already booked.");
-        }
-        if (airlineSelectionRequested) {
-            throw new IllegalStateException("Cannot request airline selection: already requested.");
-        }
     }
 
     private AirlineSelectionResult runAirlineSelectionSubflow(String userId) {
